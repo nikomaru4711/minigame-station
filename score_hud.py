@@ -19,8 +19,9 @@ class ScoreHUD(GameModule):
     MERGE_FRAMES = 12
     COUNT_FRAMES = 42
 
-    def __init__(self):
+    def __init__(self, audio=None):
         super().__init__()
+        self.audio = audio
         self.reset()
 
     def reset(self):
@@ -35,6 +36,12 @@ class ScoreHUD(GameModule):
     @property
     def animating(self):
         return self.amount is not None or bool(self.pending)
+
+    @property
+    def counting(self):
+        count_start = self.ENTER_FRAMES + self.HOLD_FRAMES + self.MERGE_FRAMES
+        return (self.amount is not None and self.frame > count_start
+                and self.display_value < self.count_from + self.amount)
 
     def add(self, amount, label="基礎点"):
         if type(amount) is not int or amount < 0:
@@ -52,6 +59,8 @@ class ScoreHUD(GameModule):
                 return
             addition = self.pending.popleft()
             self.amount, self.label = addition.amount, addition.label
+            if self.audio is not None:
+                self.audio.play("score_add")
             self.count_from = self.display_value
             self.frame = 0
         self.frame += 1
@@ -61,6 +70,8 @@ class ScoreHUD(GameModule):
             # 合流後だけ本体の数値をカウントアップする。
             self.display_value = self.count_from + round(self.amount * (1 - (1 - t) ** 3))
             if t == 1:
+                if self.audio is not None:
+                    self.audio.play("score_merge")
                 self.display_value = self.count_from + self.amount
                 self.amount = None
 

@@ -9,7 +9,8 @@ class AttackBreakdown:
     PART_FRAMES = 90
     ENTER_FRAMES = 12
 
-    def __init__(self, scores, events=None):
+    def __init__(self, scores, events=None, audio=None):
+        self.audio = audio
         self.scores = tuple((scores[game_id]["base"], scores[game_id]["bonus"])
                             for game_id in GAME_IDS)
         rows = []
@@ -31,6 +32,11 @@ class AttackBreakdown:
         self.frame = 0
 
     def update(self):
+        if self.frame < self.duration_frames and self.audio is not None:
+            if self.frame % self.PART_FRAMES == 0:
+                self.audio.play("score_add")
+            elif (self.frame + 1) % self.PART_FRAMES == 0:
+                self.audio.play("score_merge")
         self.frame = min(self.frame + 1, self.duration_frames)
 
     def progress(self, row, part):
@@ -45,6 +51,12 @@ class AttackBreakdown:
     def display_total(self):
         return sum(self.shown(row, part) for row, events in enumerate(self.events)
                    for part in range(len(events)))
+
+    @property
+    def counting(self):
+        return any(0 < self.progress(row, part) < 1
+                   and self.shown(row, part) < event.amount
+                   for row, events in enumerate(self.events) for part, event in enumerate(events))
 
     def draw(self, font10, font20):
         pyxel.text(30, 46, "ミニゲーム", 6, font10)

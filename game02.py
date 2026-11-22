@@ -56,6 +56,7 @@ class Game02(GameModule):
         # タイマー #####################
         self.time_limit = 1200
         self.time = 0
+        self.play_sound_started = False
         # その他固定設定 ###############
         self.answer_count = 0
         self.phase = 0
@@ -177,11 +178,19 @@ class Game02(GameModule):
         elif self.state == "SETUP":
             pass
         elif self.state == "PLAY":
+            if not self.play_sound_started:
+                self.app.audio.play("go")
+                self.play_sound_started = True
             housex, housey = self.current_house_pos
             self.time_limit -=1
             # イベント抽選 ###############################################################
             if len(self.active_events) < self.max_events and self.time_limit > 240:
+                previous_events = len(self.active_events)
                 self.try_spawn_event()
+                if len(self.active_events) > previous_events:
+                    event_type = self.active_events[-1]["type"]
+                    self.app.audio.play("enter" if event_type == "entry_from_chimney" else
+                                        {"entry": "enter", "exit": "exit", "feint": "feint"}[event_type])
             for ev_type in self.event_cooldowns:
                 if self.event_cooldowns[ev_type] > 0:
                     self.event_cooldowns[ev_type] -= 1
@@ -283,9 +292,13 @@ class Game02(GameModule):
                         ease_t = 1 - (1 - t) ** 3  # Ease-Out（減速しながら停止）
                         w["x"] = w["sx"] + (w["tx"] - w["sx"]) * ease_t
                         w["y"] = w["sy"] + (w["ty"] - w["sy"]) * ease_t  
+                if count > self.dealt_count:
+                    self.app.audio.play("count")
                 self.dealt_count = count
                 if self.dealt_count == self.answer_count:
                     self.time += 1
+                    if self.time == 91:
+                        self.app.audio.play("correct" if self.answer_count == self.user_answer else "incorrect")
                     if self.time > 180:
                         error = abs(self.answer_count - self.user_answer)
                         base = {0: 200, 1: 150, 2: 100, 3: 100}.get(error, 0)

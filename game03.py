@@ -105,7 +105,6 @@ class Game03(GameModule):
         pyxel.mouse(True)
 
         self._load_assets()
-        self._init_sounds()
         self.reset_game()
 
     def _load_assets(self):
@@ -125,13 +124,6 @@ class Game03(GameModule):
         # ボス画像と別のバンクを使い、32x32のハート２種類を配置する。
         pyxel.images[1].load(0, 0, full_heart_path)
         pyxel.images[1].load(32, 0, os.path.join(image_dir, "heart_empty.png"))
-
-    def _init_sounds(self):
-        # 0: 自機ショット, 1: ボス被弾, 2: ボス撃破/ゲームオーバー
-        # pyxel.sounds[0].set("c3g2c2", "p", "741", "f", 5)
-        # pyxel.sounds[1].set("a2e2c2", "n", "642", "f", 4)
-        # pyxel.sounds[2].set("g2f#2f2e2", "t", "7654", "s", 18)
-        pass
 
     def reset_game(self):
         self.state = "INTRODUCTION"  # "INTRODUCTION", "PLAY", "GAMEOVER", "CLEAR"
@@ -175,13 +167,16 @@ class Game03(GameModule):
                 self.elapsed_frames = 0
                 self.state = "COUNTDOWN"
                 self.countdown_frames = 3 * self.app.fps
-                self.app.audio.play_se(0, 0)
+                self.app.audio.play("countdown")
             return None
 
         if self.state == "COUNTDOWN":
             self.countdown_frames -= 1
             if self.countdown_frames == 0:
                 self.state = "PLAY"
+                self.app.audio.play("go")
+            elif self.countdown_frames % self.app.fps == 0:
+                self.app.audio.play("countdown")
             return None
 
         # 2. ゲームオーバー / クリア画面
@@ -228,7 +223,7 @@ class Game03(GameModule):
             self.player_bullets.append(Bullet(bx, by, 0.0, -5.5, 7))
             self.shots_fired += 1
             self.shoot_cooldown = 10
-            self.app.audio.play_se(0, 0)
+            self.app.audio.play("shot")
 
     def _update_boss(self):
         self.boss.update()
@@ -298,11 +293,10 @@ class Game03(GameModule):
                 self.shots_hit += 1
                 self.boss.hp = max(0, self.boss.hp - 2)
                 self.boss.hit_flash_timer = 3
-                self.app.audio.play_se(1, 1)
+                self.app.audio.play("boss_hit")
 
                 if self.boss.hp == 0:
                     self.state = "CLEAR"
-                    self.app.audio.play_se(0, 2)
                     # 撃破したフレームの敵弾でクリアが失敗に上書きされないようにする。
                     return
 
@@ -323,9 +317,9 @@ class Game03(GameModule):
                 b.is_alive = False
                 self.player_hp = max(0, self.player_hp - 1)
                 self.invincible_frames = self.app.fps
+                self.app.audio.play("damage")
                 if self.player_hp == 0:
                     self.state = "GAMEOVER"
-                    self.app.audio.play_se(0, 2)
                 break
 
     def draw(self):

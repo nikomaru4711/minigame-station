@@ -37,7 +37,8 @@ class App:
         self.play_mode = "single"
         self.active_game_id = None
         self.game_cleared = False
-        self.score_hud = ScoreHUD()
+        self.score_hud = ScoreHUD(self.audio)
+        self._hovered_area = None
         self.attack_finished = False
         self.next_button = None
         self.intro_back_button = Button("タイトルに戻る", (326, 4, 108, 22))
@@ -45,6 +46,7 @@ class App:
         pyxel.run(self.update, self.draw)
 
     def change_scene(self, next_scene_id):
+        previous_scene = getattr(self, "current_scene_id", None)
         if next_scene_id in ("Attack", "GameSelect", "Retry", "NextGame", *GAME_IDS):
             if not valid_name(self.player.name):
                 self.name_error = "名前を入力してからプレイしてください"
@@ -85,13 +87,20 @@ class App:
             self.game_cleared = False
         self.attack_finished = False
         self.next_button = None
-        pyxel.stop()
+        self.audio.set_score_counting(False)
+        # 結果SE（ch1）は画面切替で切らず、短いSEとBGMだけ停止する。
+        for channel in (0, 2, 3):
+            pyxel.stop(channel)
         self.scene = scenes[next_scene_id](self)
+        if previous_scene is not None and next_scene_id != "Result":
+            self.audio.play("back" if next_scene_id == "Title" else "select")
 
     def finish_game(self, cleared):
         self.game_cleared = cleared
         if not self._game_submitted:
             self._game_submitted = True
+            if self.active_game_id != "Game02":
+                self.audio.play("clear" if cleared else "gameover")
             self.submissions[self.active_game_id] = self.ranking_service.submit(
                 self.active_game_id, self.player.player_id, self.run_player_name, self.game_score)
             if self.play_mode == "attack" and self.active_game_id == GAME_IDS[-1]:
@@ -125,15 +134,18 @@ class App:
             self.player.set_name(name)
         except ValueError:
             self.name_error = "名前を1〜16文字で入力してください"
+            self.audio.play("error")
             return False
         except OSError:
             self.name_error = "名前を保存できませんでした"
+            self.audio.play("error")
             return False
         self.name_error = ""
         return True
 
     def update(self):
         self.ranking_service.poll()
+        self.update_ui_sounds()
         if self.current_scene_id != "Result" or self.scene.animation_delay_frames == 0:
             self.score_hud.update()
         if self.is_introduction() and self.intro_back_button.clicked():
@@ -143,10 +155,24 @@ class App:
             if self.next_button.clicked():
                 target = "Result" if self.active_game_id == GAME_IDS[-1] else "NextGame"
                 self.change_scene(target)
+            self.update_score_sound()
             return
-        next_scene = self.scene.update()
+        scene = self.scene
+        before_text = getattr(scene, "name_text", getattr(scene, "input_text", None))
+        next_scene = scene.update()
+        after_text = getattr(scene, "name_text", getattr(scene, "input_text", None))
+        if before_text is not None and before_text != after_text:
+            self.audio.play("erase" if len(after_text) < len(before_text) else "type")
         if next_scene is not None:
             self.change_scene(next_scene)
+        self.update_score_sound()
+
+    def update_score_sound(self):
+        active = False
+        if self.current_scene_id == "Result" and self.scene.animation_delay_frames == 0:
+            animation = self.scene.breakdown if self.scene.breakdown is not None else self.score_hud
+            active = animation.counting
+        self.audio.set_score_counting(active)
 
     def draw(self):
         self.scene.draw()
@@ -157,6 +183,45 @@ class App:
 
     def is_introduction(self):
         return self.current_scene_id in GAME_IDS and self.scene.state == "INTRODUCTION"
+
+    def update_ui_sounds(self):
+        if self.attack_finished:
+            areas = [self.next_button.area]
+        else:
+            areas = [button.area for button, _ in getattr(self.scene, "buttons", [])]
+            areas.extend(tab.area for tab in getattr(self.scene, "tabs", []))
+            for key in ("back", "refresh"):
+                button = getattr(self.scene, key, None)
+                if button is not None:
+                    areas.append(button.area)
+            for _, minus, plus in getattr(self.scene, "controls", []):
+                areas.extend((minus.area, plus.area))
+            if self.is_introduction():
+                areas.append(self.intro_back_button.area)
+                areas.append(getattr(self.scene, "s_button_area", getattr(self.scene, "start_btn_area", None)))
+            elif self.current_scene_id == "Game01" and self.scene.state == "SETUP":
+                areas.append(self.scene.start_area)
+            elif self.current_scene_id == "Game02" and self.scene.state == "ANSWER":
+                areas.append(self.scene.confirm_ans_button_area)
+        hovered = next((area for area in areas if area is not None
+                        and area[0] <= pyxel.mouse_x < area[0] + area[2]
+                        and area[1] <= pyxel.mouse_y < area[1] + area[3]), None)
+        marker = (self.current_scene_id, tuple(hovered)) if hovered is not None else None
+        clicked = pyxel.btnp(pyxel.MOUSE_BUTTON_LEFT)
+        if marker is not None and marker != self._hovered_area and not clicked:
+            self.audio.play("hover")
+        self._hovered_area = marker
+        if hovered is None or not clicked:
+            return
+        if self.is_introduction() and hovered != self.intro_back_button.area:
+            if self.current_scene_id != "Game03":  # COUNTDOWNの最初の音を使用
+                self.audio.play("start")
+        elif self.current_scene_id == "Game01" and self.scene.state == "SETUP":
+            self.audio.play("go")
+        elif self.current_scene_id == "Game02" and self.scene.state == "ANSWER":
+            self.audio.play("confirm" if self.scene.input_text else "error")
+        else:
+            self.audio.play("select")
 
 
 if __name__ == "__main__":

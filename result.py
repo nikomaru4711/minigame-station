@@ -24,7 +24,7 @@ class ResultScene(MenuScene):
             heading = "クリア！"
             choices = [("タイトルに戻る", "Title")]
         super().__init__(app, heading, choices)
-        self.breakdown = AttackBreakdown(app.game_scores, app.game_score_events) if attack else None
+        self.breakdown = AttackBreakdown(app.game_scores, app.game_score_events, app.audio) if attack else None
         self.animation_delay_frames = app.fps
         category = "Attack" if attack else app.active_game_id
         self.submission = app.submissions.get(category)
@@ -32,6 +32,7 @@ class ResultScene(MenuScene):
         self.result_frames = 0
         self.score_completed_frame = None
         self.new_record_delay_frames = round(app.fps * 0.8)
+        self.record_sound_played = False
         for i, (button, _) in enumerate(self.buttons):
             button.area = (100, 210 - (len(self.buttons) - 1 - i) * 36, 240, 28)
 
@@ -50,6 +51,9 @@ class ResultScene(MenuScene):
                 self.score_completed_frame = self.result_frames
         else:
             self.score_completed_frame = None
+        if self.new_record_visible and not self.record_sound_played:
+            self.app.audio.play("record")
+            self.record_sound_played = True
         return super().update()
 
     @property

@@ -31,6 +31,7 @@ class SettingsScene(GameModule):
         try:
             self.app.settings.save()
         except OSError:
+            self.app.audio.play("error")
             self.error = "設定を保存できませんでした。再度お試しください。"
             return False
         self.error = ""

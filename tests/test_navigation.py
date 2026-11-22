@@ -21,6 +21,9 @@ class NavigationTests(unittest.TestCase):
         pyxel.init(440, 250, title="Navigation tests", fps=60)
 
     def setUp(self):
+        playback = patch.object(pyxel, "play")
+        self.playback = playback.start()
+        self.addCleanup(playback.stop)
         for i in range(4):
             pyxel.channels[i].gain = 0.125
         self.temporary = tempfile.TemporaryDirectory()
@@ -161,6 +164,65 @@ class NavigationTests(unittest.TestCase):
                         submit.assert_not_called()
                     self.assertEqual(self.app.current_scene_id, "Title")
                     self.assertEqual(self.app.play_mode, "single")
+
+    def test_countdown_sounds_once_for_each_number_then_start(self):
+        self.app.change_scene("Game03")
+        with patch.object(self.app.audio, "play") as sound:
+            with patch.object(pyxel, "btnp", side_effect=lambda key, **kw: key == pyxel.KEY_RETURN):
+                self.app.update()
+            for _ in range(3 * self.app.fps):
+                self.app.update()
+        self.assertEqual([call.args[0] for call in sound.call_args_list],
+                         ["countdown", "countdown", "countdown", "go"])
+
+    def test_record_sound_plays_once_after_banner_delay(self):
+        self.app.change_scene("Game01")
+        self.finish(True)
+        result = self.app.scene
+        result.submission.is_new_record = True
+        with patch.object(self.app.audio, "play") as sound:
+            for _ in range(self.app.fps + result.new_record_delay_frames + 20):
+                self.app.update()
+        self.assertEqual(sum(call.args[0] == "record" for call in sound.call_args_list), 1)
+
+    def test_score_counter_loop_matches_visible_animation_and_stops_on_exit(self):
+        for mode in ("single", "attack"):
+            with self.subTest(mode=mode):
+                self.app.change_scene("Title")
+                self.app.change_scene("Game01" if mode == "single" else "Attack")
+                if mode == "attack":
+                    self.app.change_scene("Game03")
+                self.app.add_score(200)
+                self.finish(True)
+                if mode == "attack":
+                    self.click(self.app.next_button)
+                self.assertFalse(self.app.audio._score_counting)
+                animation = self.app.scene.breakdown or self.app.score_hud
+                for _ in range(1000):
+                    self.app.update()
+                    if animation.counting:
+                        break
+                else:
+                    self.fail("Score animation did not enter counting phase")
+                self.assertTrue(self.app.audio._score_counting)
+                self.click(self.app.scene.buttons[0][0])
+                self.assertEqual(self.app.current_scene_id, "Title")
+                self.assertFalse(self.app.audio._score_counting)
+
+    def test_score_counter_loop_stops_at_end_of_visible_count(self):
+        self.app.change_scene("Game01")
+        self.app.add_score(200)
+        self.finish(True)
+        hud = self.app.score_hud
+        for _ in range(1000):
+            self.app.update()
+            if hud.counting:
+                break
+        self.assertTrue(self.app.audio._score_counting)
+        while hud.animating:
+            self.app.update()
+        self.assertEqual(hud.display_value, 200)
+        self.assertFalse(self.app.audio._score_counting)
 
     def test_result_animations_wait_one_second_without_blocking_buttons(self):
         for mode in ("single", "attack"):
@@ -929,13 +991,13 @@ class NavigationTests(unittest.TestCase):
         for _ in range(15):
             self.click(bgm_minus)
         self.assertEqual(self.settings.bgm_volume, 0)
-        self.assertEqual(self.settings.se_volume, 1)
+        self.assertEqual(self.settings.se_volume, 0.5)
         self.assertEqual(pyxel.channels[2].gain, 0)
         self.assertGreater(pyxel.channels[0].gain, 0)
         self.click(se_minus)
         reloaded = Settings(self.settings.path)
         self.assertEqual(reloaded.bgm_volume, 0)
-        self.assertEqual(reloaded.se_volume, 0.9)
+        self.assertEqual(reloaded.se_volume, 0.4)
         self.click(self.app.scene.back)
         self.assertEqual(self.app.current_scene_id, "Title")
 
@@ -943,7 +1005,7 @@ class NavigationTests(unittest.TestCase):
         for contents in ("{", "[]", json.dumps({"bgm_volume": -1, "se_volume": "bad"})):
             self.settings.path.write_text(contents, encoding="utf-8")
             settings = Settings(self.settings.path)
-            self.assertEqual((settings.bgm_volume, settings.se_volume), (1, 1))
+            self.assertEqual((settings.bgm_volume, settings.se_volume), (0.5, 0.5))
 
     def test_settings_save_error_keeps_screen_open(self):
         self.app.change_scene("Settings")

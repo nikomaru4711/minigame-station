@@ -3,8 +3,8 @@ from pathlib import Path
 
 
 SETTINGS_PATH = Path(__file__).resolve().parent / "data" / "settings.json"
-BGM_VOLUME = 1.0
-SE_VOLUME = 1.0
+BGM_VOLUME = 0.5
+SE_VOLUME = 0.5
 
 
 class Settings:
