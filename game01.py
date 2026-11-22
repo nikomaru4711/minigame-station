@@ -178,6 +178,7 @@ class Game01(GameModule):
             pyxel.rect(bx, by, bw, bh, 10 if is_hover else 3)
             pyxel.rectb(bx, by, bw, bh, 7)
             pyxel.text(bx + 27, by + 4, "START", 0 if is_hover else 7, self.font20)
+            self.draw_score_guide("ゴール：200点（＋ゴールまでの速さでボーナス）")
         elif self.state == "SETUP":
             self.draw_maze(onlyStart=True)
             pyxel.text(40, 30, "←をクリックして開始", 7, self.font10)

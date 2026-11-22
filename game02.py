@@ -319,6 +319,7 @@ class Game02(GameModule):
             pyxel.rect(bx, by, bw, bh, 10 if is_hover else 3)
             pyxel.rectb(bx, by, bw, bh, 7)
             pyxel.text(bx + 27, by + 4, "START", 0 if is_hover else 7, self.font20)
+            self.draw_score_guide("正解：200点（誤差±1で150, 誤差±3で100）")
         elif self.state == "SETUP":
             # summary:家の中にいるヲツの表示と家の配置
             housex, housey = self.current_house_pos

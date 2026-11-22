@@ -371,3 +371,4 @@ class Game03(GameModule):
         pyxel.rect(bx, by, bw, bh, btn_bg)
         pyxel.rectb(bx, by, bw, bh, 7)
         pyxel.text(bx + 27, by + 4, "START", btn_text_col, self.font20)
+        self.draw_score_guide("撃破：200点（+命中率でボーナス）")

@@ -11,6 +11,12 @@ class GameModule:
     def award_clear_score(self, bonus=0):
         self.award_score(200, bonus)
 
+    def draw_score_guide(self, text):
+        pyxel.rect(30, 216, 380, 28, 1)
+        pyxel.rectb(30, 216, 380, 28, 6)
+        pyxel.text(40, 225, "スコア", 11, self.font10)
+        pyxel.text(90, 225, text, 10, self.font10)
+
     def award_score(self, base, bonus=0):
         """基本点とボーナスを別々に予約し、二重加点を防ぐ。"""
         if self._score_awarded:
