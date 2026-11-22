@@ -145,6 +145,59 @@ class FirestoreTests(unittest.TestCase):
         self.assertEqual(service.rankings["Game02"], entries)
         self.assertNotIn("Game02", service.pending)
 
+    def test_new_record_requires_updated_score_and_actual_top_five_entry(self):
+        own = {"player_id": self.player.player_id, "name": "名前", "score": 300}
+        other = [{"player_id": f"other{i}", "name": "他", "score": 500 - i} for i in range(5)]
+        for updated, entries, expected in (
+            (True, [own], True),                    # 初登録・自己ベスト更新でランク入り
+            (False, [own], False),                  # 同点・低い点で既存の記録が残るだけ
+            (True, other, False),                  # 自己ベストでも上位５件に入らない
+            (True, [{**own, "score": 400}], False), # 別の高い記録を今回の記録と誤認しない
+            (True, other + [own], False),           # ６位以下は対象外
+        ):
+            with self.subTest(updated=updated, entries=entries):
+                service = RankingService(self.client)
+                with patch.object(self.client, "submit", return_value=updated), \
+                        patch.object(self.client, "fetch", return_value=entries):
+                    receipt = service.submit("Game01", self.player.player_id, "名前", 300)
+                    service.jobs.join()
+                    self.assertFalse(receipt.is_new_record)  # メインスレッドへ通知されるまでは未確定
+                    service.poll()
+                self.assertTrue(receipt.confirmed)
+                self.assertEqual(receipt.is_new_record, expected)
+
+    def test_write_success_is_retained_when_ranking_fetch_fails_and_is_retried(self):
+        service = RankingService(self.client)
+        own = {"player_id": self.player.player_id, "name": "名前", "score": 300}
+        with patch.object(self.client, "submit", side_effect=[True, False]), \
+                patch.object(self.client, "fetch", side_effect=[OSError("offline"), [own]]):
+            receipt = service.submit("Attack", self.player.player_id, "名前", 300)
+            service.jobs.join()
+            service.poll()
+            self.assertTrue(receipt.updated)
+            self.assertFalse(receipt.confirmed)
+            self.assertFalse(receipt.is_new_record)
+            service.retry_pending()
+            service.jobs.join()
+            service.poll()
+        self.assertTrue(receipt.confirmed)
+        self.assertTrue(receipt.is_new_record)
+
+    def test_submission_results_are_distinct_for_each_play_and_category(self):
+        service = RankingService(self.client)
+        with patch.object(self.client, "submit", side_effect=[True, False, True]), \
+                patch.object(self.client, "fetch", return_value=[
+                    {"player_id": self.player.player_id, "name": "名前", "score": 300}]):
+            first = service.submit("Game01", self.player.player_id, "名前", 300)
+            second = service.submit("Game01", self.player.player_id, "名前", 200)
+            attack = service.submit("Attack", self.player.player_id, "名前", 300)
+            service.jobs.join()
+            service.poll()
+        self.assertIsNot(first, second)
+        self.assertTrue(first.is_new_record)
+        self.assertFalse(second.is_new_record)
+        self.assertTrue(attack.is_new_record)
+
 
 if __name__ == "__main__":
     unittest.main()

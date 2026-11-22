@@ -1,7 +1,19 @@
 from queue import Empty, Queue
 from threading import Thread
+from dataclasses import dataclass
 
 from firebase_config import COLLECTIONS
+
+
+@dataclass(eq=False)
+class RecordSubmission:
+    category: str
+    player_id: str
+    name: str
+    score: int
+    updated: bool = False
+    confirmed: bool = False
+    is_new_record: bool = False
 
 
 class RankingService:
@@ -24,26 +36,29 @@ class RankingService:
     def _work(self):
         while True:
             action, payload = self.jobs.get()
+            updated = False
             try:
                 if action == "submit":
-                    self.client.submit(*payload)
-                entries = self.client.fetch(payload[0])
-                self.results.put((action, payload, entries, False))
+                    updated = bool(self.client.submit(payload.category, payload.player_id, payload.name, payload.score))
+                category = payload.category if action == "submit" else payload[0]
+                entries = self.client.fetch(category)
+                self.results.put((action, payload, entries, False, updated))
             except Exception:
                 # 認証トークンやAPIキーを画面やログに出さない。
-                self.results.put((action, payload, None, True))
+                self.results.put((action, payload, None, True, updated))
             finally:
                 self.jobs.task_done()
 
     def submit(self, category, player_id, name, score):
+        job = RecordSubmission(category, player_id, name, score)
         if not self.client.enabled:
-            return
-        job = (category, player_id, name, score)
+            return job
         current = self.pending.get(category)
-        if current is None or score > current[3]:
+        if current is None or score > current.score:
             self.pending[category] = job
         self.status[category] = "記録を送信中…"
         self._enqueue("submit", job)
+        return job
 
     def refresh(self, category):
         if not self.client.enabled:
@@ -58,10 +73,17 @@ class RankingService:
     def poll(self):
         while True:
             try:
-                action, payload, entries, failed = self.results.get_nowait()
+                action, payload, entries, failed, updated = self.results.get_nowait()
             except Empty:
                 return
-            category = payload[0]
+            category = payload.category if action == "submit" else payload[0]
+            if action == "submit":
+                # 書込成功後に取得だけ失敗した場合も、再試行で成功を見失わない。
+                payload.updated = payload.updated or updated
+                payload.confirmed = not failed
+                payload.is_new_record = (not failed and payload.updated and any(
+                    entry["player_id"] == payload.player_id and entry["score"] == payload.score
+                    for entry in entries[:5]))
             if failed:
                 self.status[category] = "通信失敗：更新ボタンで再試行"
             else:

@@ -33,6 +33,7 @@ class App:
         self.game_scores = {game_id: {"base": 0, "bonus": 0} for game_id in GAME_IDS}
         self.game_score_events = {game_id: [] for game_id in GAME_IDS}
         self._game_submitted = False
+        self.submissions = {}
         self.play_mode = "single"
         self.active_game_id = None
         self.game_cleared = False
@@ -50,6 +51,7 @@ class App:
                 return
         if next_scene_id == "Attack":
             self.play_mode = "attack"
+            self.submissions = {}
             self.run_player_name = self.player.name
             self.score_hud.reset()
             self.game_scores = {game_id: {"base": 0, "bonus": 0} for game_id in GAME_IDS}
@@ -70,6 +72,7 @@ class App:
         self.current_scene_id = next_scene_id
         if next_scene_id in GAME_IDS:
             if self.play_mode == "single":
+                self.submissions = {}
                 self.score_hud.reset()
                 self.run_player_name = self.player.name
                 self.game_scores = {game_id: {"base": 0, "bonus": 0} for game_id in GAME_IDS}
@@ -89,11 +92,11 @@ class App:
         self.game_cleared = cleared
         if not self._game_submitted:
             self._game_submitted = True
-            self.ranking_service.submit(self.active_game_id, self.player.player_id,
-                                        self.run_player_name, self.game_score)
+            self.submissions[self.active_game_id] = self.ranking_service.submit(
+                self.active_game_id, self.player.player_id, self.run_player_name, self.game_score)
             if self.play_mode == "attack" and self.active_game_id == GAME_IDS[-1]:
-                self.ranking_service.submit("Attack", self.player.player_id,
-                                            self.run_player_name, self.score_hud.value)
+                self.submissions["Attack"] = self.ranking_service.submit(
+                    "Attack", self.player.player_id, self.run_player_name, self.score_hud.value)
         if self.play_mode == "attack":
             # シーンもゲームのオブジェクトも維持し、更新だけを停止する。
             self.attack_finished = True

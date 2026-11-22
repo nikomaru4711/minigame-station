@@ -191,6 +191,7 @@ class Game01(GameModule):
                        max(0, (sy - 20) // 2), label, 8, self.font20)
             self.draw_maze()
         elif self.state == "CLEAR":
-            if self.app.play_mode != "attack":
-                pyxel.text(50, 30, "CLEAR!", 10, self.font10)
+            label = "CLEAR!"
+            pyxel.text((pyxel.width - self.font20.text_width(label)) // 2,
+                       max(0, (sy - 20) // 2), label, 10, self.font20)
             self.draw_maze()

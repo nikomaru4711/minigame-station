@@ -246,7 +246,100 @@ class NavigationTests(unittest.TestCase):
                 else:
                     self.assertNotIn("GAMEOVER", labels)
                 self.assertNotIn("GAME OVER", labels)
-                self.assertNotIn("CLEAR!", labels)
+                if game_id == "Game01" and state == "CLEAR":
+                    notice = next(call for call in text.call_args_list if call.args[2] == "CLEAR!")
+                    self.assertGreaterEqual(notice.args[1], 0)
+                    self.assertLessEqual(notice.args[1] + 20, game.maze_area[0][1])
+                    self.assertEqual(notice.args[3], 10)
+                    self.assertIs(notice.args[4], game.font20)
+                else:
+                    self.assertNotIn("CLEAR!", labels)
+
+    def test_new_record_banner_appears_on_confirmation_and_cycles_colors(self):
+        self.app.change_scene("Game01")
+        self.app.add_score(300)
+        self.finish(True)
+        result = self.app.scene
+        receipt = result.submission
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        self.assertFalse(any(call.args[2] == "NEW RECORD!!!" for call in text.call_args_list))
+        receipt.updated = receipt.confirmed = receipt.is_new_record = True
+        while result.animation_delay_frames or self.app.score_hud.animating:
+            self.app.update()
+            self.assertFalse(result.new_record_visible)
+        self.assertIsNotNone(result.score_completed_frame)
+        for _ in range(result.new_record_delay_frames - 1):
+            self.app.update()
+            self.assertFalse(result.new_record_visible)
+        self.app.update()
+        self.assertTrue(result.new_record_visible)
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        self.assertTrue(any(call.args[2] == "NEW RECORD!!!" for call in text.call_args_list))
+        first = [call.args[3] for call in text.call_args_list
+                 if call.args[1] == 20 and call.args[2] == "NEW RECORD!!!"]
+        self.assertEqual(len(set(first)), 1)
+        for _ in range(5):
+            self.app.update()
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        second = [call.args[3] for call in text.call_args_list
+                  if call.args[1] == 20 and call.args[2] == "NEW RECORD!!!"]
+        self.assertNotEqual(first, second)
+        self.click(result.buttons[0][0])
+        self.assertEqual(self.app.current_scene_id, "Title")
+
+    def test_previous_play_cannot_trigger_new_record_for_current_result(self):
+        self.app.change_scene("Game01")
+        self.finish(True)
+        old = self.app.scene.submission
+        self.app.change_scene("Title")
+        self.app.change_scene("Game01")
+        self.finish(True)
+        current = self.app.scene.submission
+        self.assertIsNot(old, current)
+        old.is_new_record = True
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        self.assertFalse(any(call.args[2] == "NEW RECORD!!!" for call in text.call_args_list))
+
+    def test_attack_result_uses_attack_record_instead_of_individual_record(self):
+        self.app.change_scene("Attack")
+        self.app.change_scene("Game03")
+        self.finish(True)
+        game_record = self.app.submissions["Game03"]
+        attack_record = self.app.submissions["Attack"]
+        self.click(self.app.next_button)
+        self.assertIs(self.app.scene.submission, attack_record)
+        game_record.is_new_record = True
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        self.assertFalse(any(call.args[2] == "NEW RECORD!!!" for call in text.call_args_list))
+        attack_record.is_new_record = True
+        result = self.app.scene
+        for _ in range(result.animation_delay_frames + result.breakdown.duration_frames):
+            self.app.update()
+            self.assertFalse(result.new_record_visible)
+        for _ in range(result.new_record_delay_frames - 1):
+            self.app.update()
+            self.assertFalse(result.new_record_visible)
+        self.app.update()
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        self.assertTrue(any(call.args[2] == "NEW RECORD!!!" for call in text.call_args_list))
+
+    def test_late_record_confirmation_appears_after_animation_delay_without_extra_wait(self):
+        self.app.change_scene("Game01")
+        self.finish(True)
+        result = self.app.scene
+        for _ in range(self.app.fps + result.new_record_delay_frames):
+            self.app.update()
+        self.assertFalse(result.new_record_visible)
+        result.submission.is_new_record = True
+        self.assertTrue(result.new_record_visible)
+        self.click(result.buttons[0][0])
+        self.assertEqual(self.app.current_scene_id, "Title")
 
     def test_attack_game02_keeps_completed_answer_on_screen(self):
         self.app.change_scene("Attack")
