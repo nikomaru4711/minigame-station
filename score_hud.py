@@ -1,15 +1,23 @@
 from collections import deque
+from dataclasses import dataclass
 
 import pyxel
 from module import GameModule
 
 
+@dataclass(frozen=True)
+class ScoreAddition:
+    amount: int
+    label: str
+
+
 class ScoreHUD(GameModule):
     """点数の計算はゲーム側で行い、app.add_score(加点値)から演出を予約する。"""
 
-    ENTER_FRAMES = 24
-    MERGE_FRAMES = 18
-    COUNT_FRAMES = 30
+    ENTER_FRAMES = 12
+    HOLD_FRAMES = 30
+    MERGE_FRAMES = 12
+    COUNT_FRAMES = 42
 
     def __init__(self):
         super().__init__()
@@ -21,29 +29,33 @@ class ScoreHUD(GameModule):
         self.count_from = 0
         self.pending = deque()
         self.amount = None
+        self.label = ""
         self.frame = 0
 
     @property
     def animating(self):
         return self.amount is not None or bool(self.pending)
 
-    def add(self, amount):
+    def add(self, amount, label="基礎点"):
         if type(amount) is not int or amount < 0:
             raise ValueError("Score addition must be a non-negative integer")
         if amount:
             # 確定スコアは即時反映し、表示の進行とは独立させる。
             self.value += amount
-            self.pending.append(amount)
+            addition = ScoreAddition(amount, label)
+            self.pending.append(addition)
+            return addition
 
     def update(self):
         if self.amount is None:
             if not self.pending:
                 return
-            self.amount = self.pending.popleft()
+            addition = self.pending.popleft()
+            self.amount, self.label = addition.amount, addition.label
             self.count_from = self.display_value
             self.frame = 0
         self.frame += 1
-        count_start = self.ENTER_FRAMES + self.MERGE_FRAMES
+        count_start = self.ENTER_FRAMES + self.HOLD_FRAMES + self.MERGE_FRAMES
         if self.frame > count_start:
             t = min((self.frame - count_start) / self.COUNT_FRAMES, 1)
             # 合流後だけ本体の数値をカウントアップする。
@@ -57,7 +69,9 @@ class ScoreHUD(GameModule):
         if self.frame <= self.ENTER_FRAMES:
             t = self.frame / self.ENTER_FRAMES
             return 24 * (1 - t) ** 3, 14, t
-        t = min((self.frame - self.ENTER_FRAMES) / self.MERGE_FRAMES, 1)
+        if self.frame <= self.ENTER_FRAMES + self.HOLD_FRAMES:
+            return 0, 14, 1
+        t = min((self.frame - self.ENTER_FRAMES - self.HOLD_FRAMES) / self.MERGE_FRAMES, 1)
         return 0, 14 * (1 - t * t), 1
 
     def draw(self, y=110):
@@ -67,10 +81,10 @@ class ScoreHUD(GameModule):
         pyxel.text(center - self.font20.text_width(label) // 2, y - 24, label, 7, self.font20)
         value_width = self.font20.text_width(value)
         pyxel.text(center - value_width // 2, y, value, 10, self.font20)
-        if self.amount is not None and self.frame <= self.ENTER_FRAMES + self.MERGE_FRAMES:
+        if self.amount is not None and self.frame <= self.ENTER_FRAMES + self.HOLD_FRAMES + self.MERGE_FRAMES:
             dx, dy, opacity = self.bonus_pose()
-            text = f"+{self.amount}"
-            x = center + value_width // 2 - self.font10.text_width(text) + dx
+            text = f"+{self.amount}（{self.label}）"
+            x = center - self.font10.text_width(text) // 2 + dx
             pyxel.dither(opacity)
             pyxel.text(x, y + dy * 2, text, 10, self.font10)
             pyxel.dither(1)

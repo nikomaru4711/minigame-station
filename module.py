@@ -8,8 +8,8 @@ class GameModule:
       self.font20 = pyxel.Font(font_path, 20)
       self._score_awarded = False
 
-    def award_clear_score(self, bonus=0):
-        self.award_score(200, bonus)
+    def award_clear_score(self, bonus=0, *, accuracy_bonus=0):
+        self.award_score(200, bonus, accuracy_bonus=accuracy_bonus)
 
     def draw_score_guide(self, text):
         pyxel.rect(30, 216, 380, 28, 1)
@@ -17,7 +17,7 @@ class GameModule:
         pyxel.text(40, 225, "スコア", 11, self.font10)
         pyxel.text(90, 225, text, 10, self.font10)
 
-    def award_score(self, base, bonus=0):
+    def award_score(self, base, bonus=0, *, accuracy_bonus=0):
         """基本点とボーナスを別々に予約し、二重加点を防ぐ。"""
         if self._score_awarded:
             return
@@ -25,6 +25,8 @@ class GameModule:
         self.app.add_score(base)
         if bonus > 0:
             self.app.add_score(bonus, bonus=True)
+        if accuracy_bonus > 0:
+            self.app.add_score(accuracy_bonus, bonus=True, kind="命中率ボーナス")
     
     def fill_polygon(self, pts, col):
         # 凸多角形を三角形に分割して塗りつぶして描画する

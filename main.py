@@ -31,6 +31,7 @@ class App:
         self.run_player_name = self.player.name
         self.game_score = 0
         self.game_scores = {game_id: {"base": 0, "bonus": 0} for game_id in GAME_IDS}
+        self.game_score_events = {game_id: [] for game_id in GAME_IDS}
         self._game_submitted = False
         self.play_mode = "single"
         self.active_game_id = None
@@ -38,6 +39,7 @@ class App:
         self.score_hud = ScoreHUD()
         self.attack_finished = False
         self.next_button = None
+        self.intro_back_button = Button("タイトルに戻る", (326, 4, 108, 22))
         self.change_scene("Title")
         pyxel.run(self.update, self.draw)
 
@@ -51,6 +53,7 @@ class App:
             self.run_player_name = self.player.name
             self.score_hud.reset()
             self.game_scores = {game_id: {"base": 0, "bonus": 0} for game_id in GAME_IDS}
+            self.game_score_events = {game_id: [] for game_id in GAME_IDS}
             next_scene_id = GAME_IDS[0]
         elif next_scene_id == "Retry":
             next_scene_id = self.active_game_id
@@ -70,8 +73,10 @@ class App:
                 self.score_hud.reset()
                 self.run_player_name = self.player.name
                 self.game_scores = {game_id: {"base": 0, "bonus": 0} for game_id in GAME_IDS}
+                self.game_score_events = {game_id: [] for game_id in GAME_IDS}
             self.game_score = 0
             self.game_scores[next_scene_id] = {"base": 0, "bonus": 0}
+            self.game_score_events[next_scene_id] = []
             self._game_submitted = False
             self.active_game_id = next_scene_id
             self.game_cleared = False
@@ -99,13 +104,18 @@ class App:
             return None
         return "Result"
 
-    def add_score(self, amount, *, bonus=False):
+    def add_score(self, amount, *, bonus=False, kind=None):
         """点数は即時に確定し、表示の加算演出を順番に予約する。"""
-        self.score_hud.add(amount)
+        label = kind or ("タイムボーナス" if bonus else "基礎点")
+        if label not in ("基礎点", "タイムボーナス", "命中率ボーナス"):
+            raise ValueError("Unknown score type")
+        addition = self.score_hud.add(amount, label)
         self.game_score += amount
         if self.active_game_id in self.game_scores:
-            part = "bonus" if bonus else "base"
+            part = "base" if label == "基礎点" else "bonus"
             self.game_scores[self.active_game_id][part] += amount
+            if addition is not None:
+                self.game_score_events[self.active_game_id].append(addition)
 
     def set_player_name(self, name):
         try:
@@ -121,7 +131,11 @@ class App:
 
     def update(self):
         self.ranking_service.poll()
-        self.score_hud.update()
+        if self.current_scene_id != "Result" or self.scene.animation_delay_frames == 0:
+            self.score_hud.update()
+        if self.is_introduction() and self.intro_back_button.clicked():
+            self.change_scene("Title")
+            return
         if self.attack_finished:
             if self.next_button.clicked():
                 target = "Result" if self.active_game_id == GAME_IDS[-1] else "NextGame"
@@ -133,8 +147,13 @@ class App:
 
     def draw(self):
         self.scene.draw()
+        if self.is_introduction():
+            self.intro_back_button.draw(self.scene.font10)
         if self.attack_finished:
             self.next_button.draw(self.scene.font10)
+
+    def is_introduction(self):
+        return self.current_scene_id in GAME_IDS and self.scene.state == "INTRODUCTION"
 
 
 if __name__ == "__main__":

@@ -1,31 +1,50 @@
 import pyxel
 from game_select import GAME_IDS, GAME_NAMES
+from score_hud import ScoreAddition
 
 
 class AttackBreakdown:
-    """最終リザルト専用の表示。確定点には触れず、毎回０から内訳を演出する。"""
+    """最終リザルトで各ゲームの名前付き加点を順番に再生する。"""
 
-    PART_FRAMES = 30
+    PART_FRAMES = 90
+    ENTER_FRAMES = 12
 
-    def __init__(self, scores):
+    def __init__(self, scores, events=None):
         self.scores = tuple((scores[game_id]["base"], scores[game_id]["bonus"])
                             for game_id in GAME_IDS)
+        rows = []
+        for game_id in GAME_IDS:
+            if events is None:
+                bonus_label = "命中率ボーナス" if game_id == "Game03" else "タイムボーナス"
+                rows.append((ScoreAddition(scores[game_id]["base"], "基礎点"),
+                             ScoreAddition(scores[game_id]["bonus"], bonus_label)))
+            else:
+                parts = [ScoreAddition(scores[game_id]["base"], "基礎点")]
+                for label in ("タイムボーナス", "命中率ボーナス"):
+                    amount = sum(event.amount for event in events[game_id] if event.label == label)
+                    if amount:
+                        parts.append(ScoreAddition(amount, label))
+                rows.append(tuple(parts))
+        self.events = tuple(rows)
+        self.offsets = tuple(sum(len(row) for row in rows[:i]) for i in range(len(rows)))
+        self.duration_frames = sum(len(row) for row in rows) * self.PART_FRAMES
         self.frame = 0
 
     def update(self):
-        self.frame = min(self.frame + 1, len(self.scores) * 2 * self.PART_FRAMES)
+        self.frame = min(self.frame + 1, self.duration_frames)
 
     def progress(self, row, part):
-        start = (row * 2 + part) * self.PART_FRAMES
+        start = (self.offsets[row] + part) * self.PART_FRAMES
         return max(0, min(1, (self.frame - start) / self.PART_FRAMES))
 
     def shown(self, row, part):
         t = self.progress(row, part)
-        return round(self.scores[row][part] * (1 - (1 - t) ** 3))
+        return round(self.events[row][part].amount * (1 - (1 - t) ** 3))
 
     @property
     def display_total(self):
-        return sum(self.shown(row, part) for row in range(len(self.scores)) for part in (0, 1))
+        return sum(self.shown(row, part) for row, events in enumerate(self.events)
+                   for part in range(len(events)))
 
     def draw(self, font10, font20):
         pyxel.text(30, 46, "ミニゲーム", 6, font10)
@@ -33,17 +52,22 @@ class AttackBreakdown:
         for row, name in enumerate(GAME_NAMES):
             y = 64 + row * 32
             pyxel.text(30, y + 5, name, 7, font10)
-            for part, x in ((0, 200), (1, 254)):
+            base = str(self.shown(row, 0))
+            pyxel.text(200, y, base, 7 if self.progress(row, 0) > 0 else 5, font20)
+            if any(self.progress(row, part) > 0 for part in range(1, len(self.events[row]))):
+                bonus = sum(self.shown(row, part) for part in range(1, len(self.events[row])))
+                pyxel.text(254, y, f"（+{bonus}）", 10, font20)
+            pyxel.line(30, y + 24, 410, y + 24, 1)
+        # 動いている加点の理由を独立した行に表示し、長い文言も読み取れるようにする。
+        for row, events in enumerate(self.events):
+            for part, event in enumerate(events):
                 t = self.progress(row, part)
-                if part == 1 and t == 0:
-                    continue
-                number = self.shown(row, part)
-                text = str(number) if part == 0 else f"（+{number}）"
-                color = (7 if part == 0 else 10) if t > 0 else 5
-                offset = round(16 * (1 - t) ** 3) if t > 0 else 0
-                pyxel.dither(min(1, t * 3) if t > 0 else 1)
-                pyxel.text(x + offset, y, text, color, font20)
-                pyxel.dither(1)
-            pyxel.line(30, y + 25, 410, y + 25, 1)
+                if 0 < t < 1:
+                    text = f"+{event.amount}（{event.label}）"
+                    entrance = min(1, t * self.PART_FRAMES / self.ENTER_FRAMES)
+                    x = (pyxel.width - font10.text_width(text)) // 2 + round(16 * (1 - entrance) ** 3)
+                    pyxel.dither(entrance)
+                    pyxel.text(x, 154, text, 10, font10)
+                    pyxel.dither(1)
         total = f"合計スコア {self.display_total}"
-        pyxel.text((pyxel.width - font20.text_width(total)) // 2, 166, total, 10, font20)
+        pyxel.text((pyxel.width - font20.text_width(total)) // 2, 170, total, 10, font20)

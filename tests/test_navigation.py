@@ -144,6 +144,56 @@ class NavigationTests(unittest.TestCase):
         self.click(self.app.scene.buttons[0][0])
         self.assertEqual(self.app.current_scene_id, "Title")
 
+    def test_all_game_introductions_can_return_to_title(self):
+        for mode in ("single", "attack"):
+            for game_id in ("Game01", "Game02", "Game03"):
+                with self.subTest(mode=mode, game_id=game_id):
+                    self.app.change_scene("Title")
+                    if mode == "attack":
+                        self.app.change_scene("Attack")
+                    self.app.change_scene(game_id)
+                    self.assertTrue(self.app.is_introduction())
+                    with patch.object(self.app.intro_back_button, "draw") as draw:
+                        self.app.draw()
+                        draw.assert_called_once()
+                    with patch.object(self.app.ranking_service, "submit") as submit:
+                        self.click(self.app.intro_back_button)
+                        submit.assert_not_called()
+                    self.assertEqual(self.app.current_scene_id, "Title")
+                    self.assertEqual(self.app.play_mode, "single")
+
+    def test_result_animations_wait_one_second_without_blocking_buttons(self):
+        for mode in ("single", "attack"):
+            self.app.change_scene("Title")
+            self.app.change_scene("Game01" if mode == "single" else "Attack")
+            if mode == "attack":
+                self.app.change_scene("Game03")
+            self.app.add_score(200)
+            self.app.add_score(50, bonus=True)
+            self.finish(True)
+            if mode == "attack":
+                self.click(self.app.next_button)
+            result = self.app.scene
+            hud = self.app.score_hud
+            # アタックではリザルトへ進むクリック時に１フレーム進んでいる。
+            frame, shown = hud.frame, hud.display_value
+            for _ in range(self.app.fps):
+                self.app.update()
+                self.assertEqual(hud.frame, frame)
+                self.assertEqual(hud.display_value, shown)
+                self.assertTrue(result.buttons_enabled)
+                if result.breakdown:
+                    self.assertEqual(result.breakdown.frame, 0)
+            self.assertEqual(hud.value, 250)
+            self.app.update()
+            self.assertEqual(hud.frame, frame + 1)
+            if result.breakdown:
+                self.assertEqual(result.breakdown.frame, 1)
+            # １秒待機中でもタイトルに戻れる。
+            self.app.change_scene("Result")
+            self.click(self.app.scene.buttons[0][0])
+            self.assertEqual(self.app.current_scene_id, "Title")
+
     def test_attack_advances_after_failure_or_success(self):
         for success in (False, True):
             with self.subTest(success=success):
@@ -187,6 +237,14 @@ class NavigationTests(unittest.TestCase):
                 with patch.object(pyxel, "text") as text:
                     self.app.draw()
                 labels = [call.args[2] for call in text.call_args_list]
+                if game_id == "Game01" and state == "GAMEOVER":
+                    notice = next(call for call in text.call_args_list if call.args[2] == "GAMEOVER")
+                    self.assertGreaterEqual(notice.args[1], 0)
+                    self.assertLessEqual(notice.args[1] + 20, game.maze_area[0][1])
+                    self.assertEqual(notice.args[3], 8)
+                    self.assertIs(notice.args[4], game.font20)
+                else:
+                    self.assertNotIn("GAMEOVER", labels)
                 self.assertNotIn("GAME OVER", labels)
                 self.assertNotIn("CLEAR!", labels)
 
@@ -261,7 +319,7 @@ class NavigationTests(unittest.TestCase):
         for _ in range(hud.ENTER_FRAMES // 2):
             hud.update()
         self.assertEqual(hud.bonus_pose(), (0, 14, 1))
-        for _ in range(hud.MERGE_FRAMES):
+        for _ in range(hud.HOLD_FRAMES + hud.MERGE_FRAMES):
             hud.update()
         self.assertEqual(hud.bonus_pose(), (0, 0, 1))
         self.assertEqual(hud.display_value, 0)
@@ -278,6 +336,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_score_is_hidden_in_game_and_centered_in_result(self):
         self.app.change_scene("Game03")
+        self.app.scene.state = "PLAY"
         self.app.add_score(10)
         self.app.score_hud.update()
         frame = self.app.score_hud.frame
@@ -348,10 +407,10 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(game.elapsed_frames, 420)  # 7秒 → floor(3000 / 7) = 428
         self.assertEqual(game.state, "CLEAR")
         self.app.update()
-        self.assertEqual(list(self.app.score_hud.pending), [200, 428])
+        self.assertEqual([event.amount for event in self.app.score_hud.pending], [200, 428])
         # 終了通知が繰り返されても基本点・ボーナスは一度だけ。
         game.update()
-        self.assertEqual(list(self.app.score_hud.pending), [200, 428])
+        self.assertEqual([event.amount for event in self.app.score_hud.pending], [200, 428])
 
     def test_maze_wall_collision_does_not_award_points(self):
         self.app.change_scene("Game01")
@@ -383,9 +442,9 @@ class NavigationTests(unittest.TestCase):
             expected = [base] if base else []
             self.assertEqual(self.app.score_hud.value, base)
             self.assertEqual(self.app.game_cleared, error == 0)
-            self.assertEqual(list(self.app.score_hud.pending), expected)
+            self.assertEqual([event.amount for event in self.app.score_hud.pending], expected)
             game.update()
-            self.assertEqual(list(self.app.score_hud.pending), expected)
+            self.assertEqual([event.amount for event in self.app.score_hud.pending], expected)
 
     def test_shooter_counts_fired_and_hit_bullets_and_keeps_kill(self):
         self.app.change_scene("Game03")
@@ -406,22 +465,100 @@ class NavigationTests(unittest.TestCase):
         game._check_collisions()
         self.assertEqual(game.state, "CLEAR")
         self.assertEqual(game.shots_hit, 1)
+        game.elapsed_frames = 600
         self.app.update()
-        # 命中率50% → (50 / 10)^2 = 25
-        self.assertEqual(list(self.app.score_hud.pending), [200, 25])
+        # 命中率50%、10秒 → 25 + 300 = 325
+        self.assertEqual([event.amount for event in self.app.score_hud.pending], [200, 300, 25])
         game.update()
-        self.assertEqual(list(self.app.score_hud.pending), [200, 25])
+        self.assertEqual([event.amount for event in self.app.score_hud.pending], [200, 300, 25])
 
     def test_shooter_bonus_rounding_maximum_and_no_shots(self):
-        for fired, hit, expected in ((3, 2, [200, 44]), (5, 5, [200, 100]),
-                                     (0, 0, [200])):
+        for fired, hit, frames, expected in ((3, 2, 600, [200, 300, 44]), (5, 5, 600, [200, 300, 100]),
+                                             (0, 0, 600, [200, 300]), (3, 2, 420, [200, 428, 44])):
             with self.subTest(fired=fired, hit=hit):
                 self.app.change_scene("Game03")
                 game = self.app.scene
                 game.state = "CLEAR"
                 game.shots_fired, game.shots_hit = fired, hit
+                game.elapsed_frames = frames
                 self.app.update()
-                self.assertEqual(list(self.app.score_hud.pending), expected)
+                self.assertEqual([event.amount for event in self.app.score_hud.pending], expected)
+                labels = [event.label for event in self.app.score_hud.pending]
+                self.assertEqual(labels, ["基礎点", "タイムボーナス", "命中率ボーナス"]
+                                 if hit else ["基礎点", "タイムボーナス"])
+
+    def test_shooter_elapsed_time_is_top_right_only_during_play(self):
+        self.app.change_scene("Game03")
+        game = self.app.scene
+        game.state = "PLAY"
+        game.elapsed_frames = 750
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        clock = next(call for call in text.call_args_list if call.args[2].startswith("経過時間"))
+        self.assertEqual(clock.args[2], "経過時間 12.5秒")
+        self.assertEqual(clock.args[0] + game.font10.text_width(clock.args[2]), 432)
+        self.assertEqual(clock.args[1], 24)
+        game.state = "COUNTDOWN"
+        game.countdown_frames = 180
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        self.assertFalse(any(call.args[2].startswith("経過時間") for call in text.call_args_list))
+
+    def test_single_result_additions_show_score_reason_and_hold_for_reading(self):
+        self.app.change_scene("Game03")
+        game = self.app.scene
+        game.state = "CLEAR"
+        game.shots_hit, game.shots_fired, game.elapsed_frames = 1, 2, 600
+        self.app.update()
+        hud = self.app.score_hud
+        labels = []
+        for expected in ("+200（基礎点）", "+300（タイムボーナス）", "+25（命中率ボーナス）"):
+            while hud.amount is None:
+                self.app.update()
+            while hud.frame < hud.ENTER_FRAMES:
+                self.app.update()
+            with patch.object(pyxel, "text") as text:
+                self.app.draw()
+            labels.extend(call.args[2] for call in text.call_args_list if call.args[2] == expected)
+            for _ in range(hud.HOLD_FRAMES):
+                self.app.update()
+                self.assertEqual(hud.bonus_pose(), (0, 14, 1))
+            while hud.amount is not None:
+                self.app.update()
+        self.assertEqual(labels, ["+200（基礎点）", "+300（タイムボーナス）", "+25（命中率ボーナス）"])
+        self.assertEqual(hud.value, 525)
+        self.assertEqual(hud.display_value, 525)
+
+    def test_shooter_timer_counts_only_play_until_defeat_of_boss(self):
+        self.app.change_scene("Game03")
+        game = self.app.scene
+        with patch.object(pyxel, "btnp", return_value=False):
+            for _ in range(15):
+                self.app.update()
+        self.assertEqual(game.elapsed_frames, 0)
+        with patch.object(pyxel, "btnp", side_effect=lambda key, **kw: key == pyxel.KEY_RETURN):
+            self.app.update()
+        self.assertEqual(game.state, "COUNTDOWN")
+        boss_x = game.boss.x
+        for remaining in range(3 * self.app.fps - 1, -1, -1):
+            self.app.update()
+            self.assertEqual(game.countdown_frames, remaining)
+            self.assertEqual(game.elapsed_frames, 0)
+            self.assertEqual(game.shots_fired, 0)
+            self.assertEqual(game.boss.x, boss_x)
+        self.assertEqual(game.state, "PLAY")
+        self.assertEqual(game.elapsed_frames, 0)
+        with patch.object(game, "_update_player"), patch.object(game, "_update_boss"), \
+                patch.object(game, "_update_bullets"), patch.object(game, "_check_collisions"):
+            for _ in range(420):
+                self.app.update()
+        game.shots_hit, game.shots_fired = 2, 4
+        game.state = "CLEAR"
+        self.app.update()
+        self.assertEqual(game.elapsed_frames, 420)
+        self.assertEqual([event.amount for event in self.app.score_hud.pending], [200, 428, 25])
+        game.reset_game()
+        self.assertEqual(game.elapsed_frames, 0)
 
     def test_shooter_failure_awards_damage_points_without_accuracy_bonus(self):
         for maximum, remaining, expected in ((100, 100, 0), (100, 75, 50),
@@ -438,10 +575,10 @@ class NavigationTests(unittest.TestCase):
                 self.assertEqual(self.app.score_hud.value, expected)
                 self.assertFalse(self.app.game_cleared)
                 queue = [expected] if expected else []
-                self.assertEqual(list(self.app.score_hud.pending), queue)
+                self.assertEqual([event.amount for event in self.app.score_hud.pending], queue)
                 game.update()
                 self.assertEqual(self.app.score_hud.value, expected)
-                self.assertEqual(list(self.app.score_hud.pending), queue)
+                self.assertEqual([event.amount for event in self.app.score_hud.pending], queue)
 
     def test_attack_carries_partial_credit_to_final_result(self):
         self.app.change_scene("Attack")
@@ -476,11 +613,11 @@ class NavigationTests(unittest.TestCase):
         hud = self.app.score_hud
         self.assertEqual(hud.value, 628)
         self.assertEqual(hud.display_value, 0)
-        for _ in range(hud.ENTER_FRAMES + hud.MERGE_FRAMES + hud.COUNT_FRAMES):
+        for _ in range(self.app.fps + hud.ENTER_FRAMES + hud.HOLD_FRAMES + hud.MERGE_FRAMES + hud.COUNT_FRAMES):
             self.app.update()
         self.assertEqual(hud.value, 628)
         self.assertEqual(hud.display_value, 200)
-        self.assertEqual(list(hud.pending), [428])
+        self.assertEqual([event.amount for event in hud.pending], [428])
         self.assertTrue(result.buttons_enabled)
         self.app.update()
         self.assertEqual(hud.amount, 428)
@@ -513,7 +650,7 @@ class NavigationTests(unittest.TestCase):
     def test_awards_during_active_animation_update_total_without_display_jumps(self):
         hud = self.app.score_hud
         self.app.add_score(200)
-        for _ in range(hud.ENTER_FRAMES + hud.MERGE_FRAMES + 1):
+        for _ in range(hud.ENTER_FRAMES + hud.HOLD_FRAMES + hud.MERGE_FRAMES + 1):
             hud.update()
         shown = hud.display_value
         self.app.add_score(428)
@@ -531,7 +668,7 @@ class NavigationTests(unittest.TestCase):
         self.app.change_scene("Attack")
         self.app.scene.state = "CLEAR"
         self.app.scene.elapsed_frames = 600  # 10秒: 200 + 300
-        for game_id, expected in (("Game01", 500), ("Game02", 700), ("Game03", 944)):
+        for game_id, expected in (("Game01", 500), ("Game02", 700), ("Game03", 1244)):
             self.assertEqual(self.app.current_scene_id, game_id)
             game = self.app.scene
             if game_id == "Game02":
@@ -542,25 +679,26 @@ class NavigationTests(unittest.TestCase):
             elif game_id == "Game03":
                 game.state = "CLEAR"
                 game.shots_hit, game.shots_fired = 2, 3
+                game.elapsed_frames = 600
             self.app.update()
             while self.app.score_hud.animating:
                 self.app.update()
             self.assertEqual(self.app.score_hud.value, expected)
             self.click(self.app.next_button)
         self.assertEqual(self.app.current_scene_id, "Result")
-        self.assertEqual(self.app.score_hud.value, 944)
+        self.assertEqual(self.app.score_hud.value, 1244)
         self.assertEqual(self.app.game_scores, {
             "Game01": {"base": 200, "bonus": 300},
             "Game02": {"base": 200, "bonus": 0},
-            "Game03": {"base": 200, "bonus": 44},
+            "Game03": {"base": 200, "bonus": 344},
         })
         view = self.app.scene.breakdown
         self.assertEqual(view.display_total, 0)
         # 途中の加点演出が完了済みでも、最終リザルトで内訳を再生する。
-        for _ in range(180):
+        for _ in range(self.app.fps + view.duration_frames):
             self.app.update()
-        self.assertEqual(view.display_total, 944)
-        self.assertEqual(self.app.score_hud.value, 944)
+        self.assertEqual(view.display_total, 1244)
+        self.assertEqual(self.app.score_hud.value, 1244)
         self.app.change_scene("Title")
         self.app.change_scene("Attack")
         self.assertTrue(all(parts == {"base": 0, "bonus": 0}

@@ -12,24 +12,27 @@ class ResultScene(MenuScene):
         has_next = attack and app.active_game_id != GAME_IDS[-1]
         if attack:
             if has_next:
-                heading = "クリア！" if app.game_cleared else "ゲーム終了"
+                heading = "CLEAR!!" if app.game_cleared else "ゲーム終了"
                 choices = [("次のミニゲームへ", "NextGame")]
             else:
                 heading = "リザルト"
                 choices = [("タイトルに戻る", "Title")]
         elif not app.game_cleared:
-            heading = "もう一度挑戦！"
+            heading = "GAMEOVER..."
             choices = [("もう一度プレイ", "Retry"), ("タイトルに戻る", "Title")]
         else:
             heading = "クリア！"
             choices = [("タイトルに戻る", "Title")]
         super().__init__(app, heading, choices)
-        self.breakdown = AttackBreakdown(app.game_scores) if attack else None
+        self.breakdown = AttackBreakdown(app.game_scores, app.game_score_events) if attack else None
+        self.animation_delay_frames = app.fps
         for i, (button, _) in enumerate(self.buttons):
             button.area = (100, 210 - (len(self.buttons) - 1 - i) * 36, 240, 28)
 
     def update(self):
-        if self.breakdown is not None:
+        if self.animation_delay_frames > 0:
+            self.animation_delay_frames -= 1
+        elif self.breakdown is not None:
             self.breakdown.update()
         return super().update()
 

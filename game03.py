@@ -140,6 +140,8 @@ class Game03(GameModule):
         self.shoot_cooldown = 0
         self.shots_fired = 0
         self.shots_hit = 0
+        self.elapsed_frames = 0
+        self.countdown_frames = 0
         self._score_awarded = False
 
         # ボスと弾リスト
@@ -159,16 +161,26 @@ class Game03(GameModule):
             is_key_start = pyxel.btnp(pyxel.KEY_SPACE) or pyxel.btnp(pyxel.KEY_RETURN)
 
             if is_clicked or is_key_start:
-                self.state = "PLAY"
+                self.elapsed_frames = 0
+                self.state = "COUNTDOWN"
+                self.countdown_frames = 3 * self.app.fps
                 self.app.audio.play_se(0, 0)
+            return None
+
+        if self.state == "COUNTDOWN":
+            self.countdown_frames -= 1
+            if self.countdown_frames == 0:
+                self.state = "PLAY"
             return None
 
         # 2. ゲームオーバー / クリア画面
         if self.state != "PLAY":
             if self.state == "CLEAR":
-                # 命中率は0〜100%。(命中率 / 10)^2 を端数切り捨てで計算。
-                bonus = 100 * self.shots_hit ** 2 // self.shots_fired ** 2 if self.shots_fired else 0
-                self.award_clear_score(bonus)
+                # 命中率は0〜100%、時間はカウントダウン終了から撃破までの秒数。
+                # それぞれ端数を切り捨て、異なる加点理由として予約する。
+                accuracy_bonus = 100 * self.shots_hit ** 2 // self.shots_fired ** 2 if self.shots_fired else 0
+                speed_bonus = 3000 * self.app.fps // max(self.elapsed_frames, 1)
+                self.award_clear_score(speed_bonus, accuracy_bonus=accuracy_bonus)
             elif self.state == "GAMEOVER":
                 # 敗北時は与えたダメージ割合に応じた基本点のみ。端数切り捨て。
                 base = 200 * (self.boss.max_hp - self.boss.hp) // self.boss.max_hp
@@ -176,6 +188,7 @@ class Game03(GameModule):
             return self.app.finish_game(self.state == "CLEAR")
 
         # 3. プレイ中の更新処理
+        self.elapsed_frames += 1
         self._update_player()
         self._update_boss()
         self._update_bullets()
@@ -318,6 +331,21 @@ class Game03(GameModule):
         for b in self.enemy_bullets:
             b.draw()
 
+        if self.state == "PLAY":
+            elapsed = f"経過時間 {self.elapsed_frames / self.app.fps:.1f}秒"
+            text_width = self.font10.text_width(elapsed)
+            x = SCREEN_WIDTH - text_width - 8
+            pyxel.rect(x - 4, 22, text_width + 8, 14, 0)
+            pyxel.text(x, 24, elapsed, 7, self.font10)
+
+        if self.state == "COUNTDOWN":
+            seconds = (self.countdown_frames + self.app.fps - 1) // self.app.fps
+            label = str(seconds)
+            pyxel.rect(SCREEN_WIDTH // 2 - 30, 95, 60, 40, 1)
+            pyxel.rectb(SCREEN_WIDTH // 2 - 30, 95, 60, 40, 6)
+            pyxel.text((SCREEN_WIDTH - self.font20.text_width(label)) // 2,
+                       105, label, 10, self.font20)
+
         # ゲームオーバー / クリア時のオーバーレイ
         if self.state in ("GAMEOVER", "CLEAR") and self.app.play_mode != "attack":
             pyxel.dither(0.5)
@@ -371,4 +399,4 @@ class Game03(GameModule):
         pyxel.rect(bx, by, bw, bh, btn_bg)
         pyxel.rectb(bx, by, bw, bh, 7)
         pyxel.text(bx + 27, by + 4, "START", btn_text_col, self.font20)
-        self.draw_score_guide("撃破：200点（+命中率でボーナス）")
+        self.draw_score_guide("撃破：200点（+命中率と撃破の速さでボーナス）")

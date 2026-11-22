@@ -186,8 +186,9 @@ class Game01(GameModule):
             self.draw_maze()
 
         elif self.state == "GAMEOVER":
-            if self.app.play_mode != "attack":
-                pyxel.text(50, 30, "GAME OVER", 8, self.font10)
+            label = "GAMEOVER"
+            pyxel.text((pyxel.width - self.font20.text_width(label)) // 2,
+                       max(0, (sy - 20) // 2), label, 8, self.font20)
             self.draw_maze()
         elif self.state == "CLEAR":
             if self.app.play_mode != "attack":
