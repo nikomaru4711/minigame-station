@@ -38,6 +38,20 @@ class AttackBreakdownTests(unittest.TestCase):
         self.advance(2 * self.view.PART_FRAMES)
         self.assertEqual(self.view.display_total, 1003)
 
+    def test_next_label_enters_early_without_adding_next_score(self):
+        self.advance(self.view.PART_FRAMES - self.view.OVERLAP_FRAMES)
+        self.assertEqual(self.view.addition_preview()[0].label, "基礎点")
+        self.advance(1)
+        event, elapsed = self.view.addition_preview()
+        self.assertEqual(event, ScoreAddition(428, "タイムボーナス"))
+        self.assertEqual(elapsed, 1)
+        self.assertEqual(self.view.shown(0, 1), 0)
+        self.advance(self.view.OVERLAP_FRAMES - 1)
+        self.assertEqual(self.view.addition_preview(), (event, self.view.OVERLAP_FRAMES))
+        self.assertEqual(self.view.shown(0, 1), 0)
+        self.advance(1)
+        self.assertGreater(self.view.shown(0, 1), 0)
+
     def test_total_is_monotonic_and_final_values_do_not_change(self):
         previous = 0
         for _ in range(self.view.duration_frames + 40):

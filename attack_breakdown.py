@@ -8,6 +8,7 @@ class AttackBreakdown:
 
     PART_FRAMES = 90
     ENTER_FRAMES = 12
+    OVERLAP_FRAMES = 24
 
     def __init__(self, scores, events=None, audio=None):
         self.audio = audio
@@ -58,6 +59,17 @@ class AttackBreakdown:
                    and self.shown(row, part) < event.amount
                    for row, events in enumerate(self.events) for part, event in enumerate(events))
 
+    def addition_preview(self):
+        """次の説明を先行表示する。各点数の加算順序は変えない。"""
+        events = [event for row in self.events for event in row]
+        if not 0 < self.frame < self.duration_frames:
+            return None
+        index = self.frame // self.PART_FRAMES
+        elapsed = self.frame % self.PART_FRAMES
+        if index + 1 < len(events) and elapsed > self.PART_FRAMES - self.OVERLAP_FRAMES:
+            return events[index + 1], elapsed - (self.PART_FRAMES - self.OVERLAP_FRAMES)
+        return events[index], elapsed + (self.OVERLAP_FRAMES if index else 0)
+
     def draw(self, font10, font20):
         pyxel.text(30, 46, "ミニゲーム", 6, font10)
         pyxel.text(200, 46, "基礎点（＋ボーナス点）", 6, font10)
@@ -71,15 +83,14 @@ class AttackBreakdown:
                 pyxel.text(254, y, f"（+{bonus}）", 10, font20)
             pyxel.line(30, y + 24, 410, y + 24, 1)
         # 動いている加点の理由を独立した行に表示し、長い文言も読み取れるようにする。
-        for row, events in enumerate(self.events):
-            for part, event in enumerate(events):
-                t = self.progress(row, part)
-                if 0 < t < 1:
-                    text = f"+{event.amount}（{event.label}）"
-                    entrance = min(1, t * self.PART_FRAMES / self.ENTER_FRAMES)
-                    x = (pyxel.width - font10.text_width(text)) // 2 + round(16 * (1 - entrance) ** 3)
-                    pyxel.dither(entrance)
-                    pyxel.text(x, 154, text, 10, font10)
-                    pyxel.dither(1)
+        preview = self.addition_preview()
+        if preview is not None:
+            event, elapsed = preview
+            text = f"+{event.amount}（{event.label}）"
+            entrance = min(1, elapsed / self.ENTER_FRAMES)
+            x = (pyxel.width - font10.text_width(text)) // 2 + round(16 * (1 - entrance) ** 3)
+            pyxel.dither(entrance)
+            pyxel.text(x, 154, text, 10, font10)
+            pyxel.dither(1)
         total = f"合計スコア {self.display_total}"
         pyxel.text((pyxel.width - font20.text_width(total)) // 2, 170, total, 10, font20)

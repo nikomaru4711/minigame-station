@@ -675,7 +675,8 @@ class NavigationTests(unittest.TestCase):
             with patch.object(pyxel, "text") as text:
                 self.app.draw()
             labels.extend(call.args[2] for call in text.call_args_list if call.args[2] == expected)
-            for _ in range(hud.HOLD_FRAMES):
+            # 後続の文字は前のカウント中から表示され、停止時間の一部も先に進む。
+            for _ in range(hud.ENTER_FRAMES + hud.HOLD_FRAMES - hud.frame):
                 self.app.update()
                 self.assertEqual(hud.bonus_pose(), (0, 14, 1))
             while hud.amount is not None:
@@ -818,6 +819,33 @@ class NavigationTests(unittest.TestCase):
         self.click(self.app.next_button)
         self.assertEqual(self.app.current_scene_id, "Result")
         self.assertEqual(self.app.score_hud.value, 250)
+
+    def test_next_score_label_enters_before_previous_count_finishes(self):
+        hud = self.app.score_hud
+        hud.reset()
+        hud.add(200, "基礎点")
+        hud.add(428, "タイムボーナス")
+        duration = hud.ENTER_FRAMES + hud.HOLD_FRAMES + hud.MERGE_FRAMES + hud.COUNT_FRAMES
+        for _ in range(duration - hud.OVERLAP_FRAMES):
+            hud.update()
+        self.assertEqual(hud.preview_frame, 0)
+        hud.update()
+        self.assertTrue(hud.counting)
+        self.assertEqual(hud.preview_frame, 1)
+        with patch.object(pyxel, "text") as text:
+            hud.draw()
+        self.assertIn("+428（タイムボーナス）", [call.args[2] for call in text.call_args_list])
+        for _ in range(hud.OVERLAP_FRAMES - 1):
+            hud.update()
+        self.assertEqual(hud.display_value, 200)
+        self.assertEqual(hud.preview_frame, hud.OVERLAP_FRAMES)
+        hud.update()
+        self.assertEqual(hud.amount, 428)
+        self.assertEqual(hud.frame, hud.OVERLAP_FRAMES + 1)
+        self.assertEqual(hud.display_value, 200)
+        while hud.animating:
+            hud.update()
+        self.assertEqual(hud.display_value, 628)
 
     def test_base_and_bonus_animate_separately_with_total_already_committed(self):
         self.app.change_scene("Game01")

@@ -29,7 +29,7 @@ SOUNDS = {
     "score_add": ("e3g3c4", "t", "344", "n", 6),
     "score_merge": ("g3c4e4", "t", "455", "f", 5),
     "record": ("c3e3g3c4e4g4c4", "s", "5566764", "n", 10),
-    "score_count": ("e3g3", "t", "33", "n", 6),
+    "score_count": ("e3g3", "t", "33", "n", 4),
 }
 SOUND_IDS = {name: index for index, name in enumerate(SOUNDS)}
 
