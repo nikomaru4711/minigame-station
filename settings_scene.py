@@ -10,7 +10,7 @@ class SettingsScene(GameModule):
         self.error = ""
         pyxel.mouse(True)
         self.controls = []
-        for key, y in (("bgm_volume", 80), ("se_volume", 135)):
+        for key, y in (("se_volume", 105),):
             self.controls.append((key, Button("－", (250, y, 35, 28)),
                                   Button("＋", (350, y, 35, 28))))
         self.back = Button("保存してタイトルに戻る", (100, 210, 240, 28))
@@ -40,9 +40,9 @@ class SettingsScene(GameModule):
     def draw(self):
         pyxel.cls(0)
         pyxel.text(200, 20, "設定", 10, self.font20)
-        for label, (key, minus, plus) in zip(("BGM 音量", "SE 音量"), self.controls):
+        for key, minus, plus in self.controls:
             y = minus.area[1]
-            pyxel.text(60, y + 9, label, 7, self.font10)
+            pyxel.text(60, y + 9, "SE 音量", 7, self.font10)
             value = round(getattr(self.app.settings, key) * 100)
             pyxel.text(298, y + 9, f"{value}%", 7, self.font10)
             minus.draw(self.font10)

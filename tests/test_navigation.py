@@ -1014,17 +1014,19 @@ class NavigationTests(unittest.TestCase):
 
     def test_settings_save_reload_and_independent_channel_gains(self):
         self.app.change_scene("Settings")
-        bgm_minus = self.app.scene.controls[0][1]
-        se_minus = self.app.scene.controls[1][1]
-        for _ in range(15):
-            self.click(bgm_minus)
-        self.assertEqual(self.settings.bgm_volume, 0)
+        self.assertEqual([key for key, _, _ in self.app.scene.controls], ["se_volume"])
+        se_minus = self.app.scene.controls[0][1]
+        with patch.object(pyxel, "text") as text:
+            self.app.draw()
+        labels = [call.args[2] for call in text.call_args_list]
+        self.assertIn("SE 音量", labels)
+        self.assertFalse(any("BGM" in label for label in labels))
         self.assertEqual(self.settings.se_volume, 0.5)
-        self.assertEqual(pyxel.channels[2].gain, 0)
+        bgm_gain = pyxel.channels[2].gain
         self.assertGreater(pyxel.channels[0].gain, 0)
         self.click(se_minus)
+        self.assertEqual(pyxel.channels[2].gain, bgm_gain)
         reloaded = Settings(self.settings.path)
-        self.assertEqual(reloaded.bgm_volume, 0)
         self.assertEqual(reloaded.se_volume, 0.4)
         self.click(self.app.scene.back)
         self.assertEqual(self.app.current_scene_id, "Title")
