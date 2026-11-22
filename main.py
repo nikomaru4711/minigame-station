@@ -107,7 +107,7 @@ class App:
     def add_score(self, amount, *, bonus=False, kind=None):
         """点数は即時に確定し、表示の加算演出を順番に予約する。"""
         label = kind or ("タイムボーナス" if bonus else "基礎点")
-        if label not in ("基礎点", "タイムボーナス", "命中率ボーナス"):
+        if label not in ("基礎点", "タイムボーナス", "命中率ボーナス", "ハートボーナス"):
             raise ValueError("Unknown score type")
         addition = self.score_hud.add(amount, label)
         self.game_score += amount

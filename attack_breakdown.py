@@ -20,7 +20,7 @@ class AttackBreakdown:
                              ScoreAddition(scores[game_id]["bonus"], bonus_label)))
             else:
                 parts = [ScoreAddition(scores[game_id]["base"], "基礎点")]
-                for label in ("タイムボーナス", "命中率ボーナス"):
+                for label in ("タイムボーナス", "命中率ボーナス", "ハートボーナス"):
                     amount = sum(event.amount for event in events[game_id] if event.label == label)
                     if amount:
                         parts.append(ScoreAddition(amount, label))

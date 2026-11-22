@@ -118,6 +118,14 @@ class Game03(GameModule):
         else:
             self.has_boss_image = False
 
+        image_dir = os.path.join(base_dir, "assets", "images")
+        full_heart_path = os.path.join(image_dir, "heart_hull.png")
+        if not os.path.exists(full_heart_path):
+            full_heart_path = os.path.join(image_dir, "hert_full.png")
+        # ボス画像と別のバンクを使い、32x32のハート２種類を配置する。
+        pyxel.images[1].load(0, 0, full_heart_path)
+        pyxel.images[1].load(32, 0, os.path.join(image_dir, "heart_empty.png"))
+
     def _init_sounds(self):
         # 0: 自機ショット, 1: ボス被弾, 2: ボス撃破/ゲームオーバー
         # pyxel.sounds[0].set("c3g2c2", "p", "741", "f", 5)
@@ -137,6 +145,9 @@ class Game03(GameModule):
         self.player_x = SCREEN_WIDTH // 2 - self.player_w // 2
         self.player_y = SCREEN_HEIGHT - 22
         self.player_speed = 3.5
+        self.max_player_hp = 3
+        self.player_hp = self.max_player_hp
+        self.invincible_frames = 0
         self.shoot_cooldown = 0
         self.shots_fired = 0
         self.shots_hit = 0
@@ -180,7 +191,9 @@ class Game03(GameModule):
                 # それぞれ端数を切り捨て、異なる加点理由として予約する。
                 accuracy_bonus = 100 * self.shots_hit ** 2 // self.shots_fired ** 2 if self.shots_fired else 0
                 speed_bonus = 3000 * self.app.fps // max(self.elapsed_frames, 1)
-                self.award_clear_score(speed_bonus, accuracy_bonus=accuracy_bonus)
+                heart_bonus = {1: 30, 2: 60, 3: 100}.get(self.player_hp, 0)
+                self.award_clear_score(speed_bonus, accuracy_bonus=accuracy_bonus,
+                                       heart_bonus=heart_bonus)
             elif self.state == "GAMEOVER":
                 # 敗北時は与えたダメージ割合に応じた基本点のみ。端数切り捨て。
                 base = 200 * (self.boss.max_hp - self.boss.hp) // self.boss.max_hp
@@ -189,6 +202,8 @@ class Game03(GameModule):
 
         # 3. プレイ中の更新処理
         self.elapsed_frames += 1
+        if self.invincible_frames > 0:
+            self.invincible_frames -= 1
         self._update_player()
         self._update_boss()
         self._update_bullets()
@@ -292,6 +307,8 @@ class Game03(GameModule):
                     return
 
         # ボスの弾 vs 自機（中心寄りの小さめ判定）
+        if self.invincible_frames > 0:
+            return
         for b in self.enemy_bullets:
             if b.is_alive and self._is_colliding_rect(
                 b.x,
@@ -303,8 +320,12 @@ class Game03(GameModule):
                 self.player_w - 8,
                 self.player_h - 4,
             ):
-                self.state = "GAMEOVER"
-                self.app.audio.play_se(0, 2)
+                b.is_alive = False
+                self.player_hp = max(0, self.player_hp - 1)
+                self.invincible_frames = self.app.fps
+                if self.player_hp == 0:
+                    self.state = "GAMEOVER"
+                    self.app.audio.play_se(0, 2)
                 break
 
     def draw(self):
@@ -322,14 +343,19 @@ class Game03(GameModule):
         self.boss.draw(self.has_boss_image)
 
         # 自機の描画
-        pyxel.rect(self.player_x, self.player_y + 4, self.player_w, 6, 11)
-        pyxel.rect(self.player_x + 7, self.player_y, 4, 4, 11)
+        if self.state != "PLAY" or self.invincible_frames == 0 or self.invincible_frames // 4 % 2 == 0:
+            pyxel.rect(self.player_x, self.player_y + 4, self.player_w, 6, 11)
+            pyxel.rect(self.player_x + 7, self.player_y, 4, 4, 11)
 
         # 弾の描画
         for b in self.player_bullets:
             b.draw()
         for b in self.enemy_bullets:
             b.draw()
+
+        for index in range(self.max_player_hp):
+            source_x = 0 if index < self.player_hp else 32
+            pyxel.blt(8 + index * 36, 22, 1, source_x, 0, 32, 32, 0)
 
         if self.state == "PLAY":
             elapsed = f"経過時間 {self.elapsed_frames / self.app.fps:.1f}秒"
@@ -387,7 +413,10 @@ class Game03(GameModule):
         pyxel.text(box_x + 85, box_y + 10, "【 操作説明 】", 11, self.font10)
         pyxel.text(box_x + 28, box_y + 30, "左右移動 : [A] / [D] または [←] / [→]", 7, self.font10)
         pyxel.text(box_x + 28, box_y + 46, "ショット : [SPACE] または [Z]（長押し可）", 7, self.font10)
-        pyxel.text(box_x + 60, box_y + 70, "ボスのHPを0にすればクリア！", 10, self.font10)
+        health_rule = "ハートは３つ。なくなるとゲームオーバー"
+        pyxel.text((SCREEN_WIDTH - self.font10.text_width(health_rule)) // 2,
+                   box_y + 62, health_rule, 7, self.font10)
+        pyxel.text(box_x + 60, box_y + 78, "ボスのHPを0にすればクリア！", 10, self.font10)
         # pyxel.text(box_x + 28, box_y + 78, "中断復帰 : [T] キーでタイトル画面へ", 6, self.font10)
 
         # STARTボタン描画
@@ -399,4 +428,4 @@ class Game03(GameModule):
         pyxel.rect(bx, by, bw, bh, btn_bg)
         pyxel.rectb(bx, by, bw, bh, 7)
         pyxel.text(bx + 27, by + 4, "START", btn_text_col, self.font20)
-        self.draw_score_guide("撃破：200点（+命中率と撃破の速さでボーナス）")
+        self.draw_score_guide("撃破：200点（+命中率・速さ・残りハートでボーナス）")
