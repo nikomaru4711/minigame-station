@@ -61,9 +61,9 @@ class Game01(GameModule):
         self.block_size = 10
         self.stage_color = 13
         # 迷路の開始位置とグリッド数（必ず「奇数」にすると壁とピッタリ合います）
-        sx, sy = 50, 50
-        self.grid_width = 37
-        self.grid_height = 19
+        sx, sy = 10, 20
+        self.grid_width = 41
+        self.grid_height = 23
         self.s_button_area = (165, 182, 110, 28) #(x,y,w,h)
         ###################
         self.is_hover_start = False
@@ -94,19 +94,20 @@ class Game01(GameModule):
             self.grid_width, self.grid_height
         )
 
-    def draw_maze(self):
+    def draw_maze(self, onlyStart = False):
         # 迷路を直接描画
         (sx, sy), _ = self.maze_area
-        for y in range(self.grid_height):
-            for x in range(self.grid_width):
-                if self.maze[y][x] == generateMaze.WALL:
-                    pyxel.rect(
-                        sx + x * self.block_size,
-                        sy + y * self.block_size,
-                        self.block_size,
-                        self.block_size,
-                        self.stage_color,
-                    )
+        if not(onlyStart):
+            for y in range(self.grid_height):
+                for x in range(self.grid_width):
+                    if self.maze[y][x] == generateMaze.WALL:
+                        pyxel.rect(
+                            sx + x * self.block_size,
+                            sy + y * self.block_size,
+                            self.block_size,
+                            self.block_size,
+                            self.stage_color,
+                        )
 
         # スタート、ゴール
         st_x, st_y, sw, sh = self.start_area
@@ -166,7 +167,7 @@ class Game01(GameModule):
             pyxel.rectb(95, 70, 250, 96, 6)
             for text, y, color in (
                 ("【 操作説明 】", 80, 11),
-                ("緑のSTARTをクリックして開始", 100, 7),
+                ("緑の領域をクリックして開始", 100, 7),
                 ("マウスを動かして進もう", 116, 7),
                 ("壁に当たらずゴールを目指そう！", 140, 10),
             ):
@@ -178,8 +179,8 @@ class Game01(GameModule):
             pyxel.rectb(bx, by, bw, bh, 7)
             pyxel.text(bx + 27, by + 4, "START", 0 if is_hover else 7, self.font20)
         elif self.state == "SETUP":
-            self.draw_maze()
-            pyxel.text(50, 30, "STARTをクリックして開始", 7, self.font10)
+            self.draw_maze(onlyStart=True)
+            pyxel.text(40, 30, "←をクリックして開始", 7, self.font10)
         elif self.state == "PLAY":
             self.draw_maze()
 

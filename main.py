@@ -111,7 +111,7 @@ class App:
         try:
             self.player.set_name(name)
         except ValueError:
-            self.name_error = "名前を１〜16文字で入力してください"
+            self.name_error = "名前を1〜16文字で入力してください"
             return False
         except OSError:
             self.name_error = "名前を保存できませんでした"
